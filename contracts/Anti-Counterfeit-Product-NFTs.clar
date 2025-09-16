@@ -10,6 +10,8 @@
 (define-constant err-transfer-failed (err u106))
 (define-constant err-manufacturer-already-authorized (err u107))
 (define-constant err-manufacturer-not-found (err u108))
+(define-constant err-warranty-already-set (err u109))
+(define-constant err-invalid-warranty-period (err u110))
 
 (define-data-var next-product-id uint u1)
 
@@ -46,6 +48,15 @@
     }
 )
 
+(define-map product-warranty
+    uint
+    {
+        warranty-period-blocks: uint,
+        warranty-start: uint,
+        warranty-terms: (string-ascii 200)
+    }
+)
+
 (define-public (authorize-manufacturer (manufacturer principal) (company-name (string-ascii 100)))
     (begin
         (asserts! (is-eq tx-sender contract-owner) err-owner-only)
@@ -66,6 +77,27 @@
         (asserts! (is-some (map-get? authorized-manufacturers manufacturer)) err-manufacturer-not-found)
         (map-delete authorized-manufacturers manufacturer)
         (map-delete manufacturer-info manufacturer)
+        (ok true)
+    )
+)
+
+(define-public (set-product-warranty 
+    (product-id uint)
+    (warranty-period-blocks uint)
+    (warranty-terms (string-ascii 200))
+)
+    (let (
+        (product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found))
+        (manufacturer (get manufacturer product-data))
+    )
+        (asserts! (is-eq tx-sender manufacturer) err-manufacturer-not-authorized)
+        (asserts! (> warranty-period-blocks u0) err-invalid-warranty-period)
+        (asserts! (is-none (map-get? product-warranty product-id)) err-warranty-already-set)
+        (map-set product-warranty product-id {
+            warranty-period-blocks: warranty-period-blocks,
+            warranty-start: stacks-block-height,
+            warranty-terms: warranty-terms
+        })
         (ok true)
     )
 )
@@ -172,6 +204,7 @@
         (try! (nft-burn? anti-counterfeit-product product-id current-owner))
         (map-delete product-metadata product-id)
         (map-delete product-history product-id)
+        (map-delete product-warranty product-id)
         (ok true)
     )
 )
@@ -284,5 +317,46 @@
     (if (is-some (map-get? product-metadata product-id))
         (ok (some "https://api.example.com/metadata/"))
         (ok none)
+    )
+)
+
+(define-read-only (get-product-warranty (product-id uint))
+    (map-get? product-warranty product-id)
+)
+
+(define-read-only (check-warranty-status (product-id uint))
+    (match (map-get? product-warranty product-id)
+        warranty-data
+        (let (
+            (warranty-start (get warranty-start warranty-data))
+            (warranty-period (get warranty-period-blocks warranty-data))
+            (warranty-end (+ warranty-start warranty-period))
+            (current-block stacks-block-height)
+        )
+            (ok {
+                has-warranty: true,
+                is-active: (<= current-block warranty-end),
+                warranty-start: warranty-start,
+                warranty-end: warranty-end,
+                blocks-remaining: (if (<= current-block warranty-end) (- warranty-end current-block) u0),
+                warranty-terms: (get warranty-terms warranty-data)
+            })
+        )
+        (ok {
+            has-warranty: false,
+            is-active: false,
+            warranty-start: u0,
+            warranty-end: u0,
+            blocks-remaining: u0,
+            warranty-terms: ""
+        })
+    )
+)
+
+(define-read-only (get-warranty-expiration (product-id uint))
+    (match (map-get? product-warranty product-id)
+        warranty-data
+        (ok (+ (get warranty-start warranty-data) (get warranty-period-blocks warranty-data)))
+        err-product-not-found
     )
 )
