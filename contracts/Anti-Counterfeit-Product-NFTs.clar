@@ -15,7 +15,10 @@
 
 (define-data-var next-product-id uint u1)
 
-(define-map authorized-manufacturers principal bool)
+(define-map authorized-manufacturers
+    principal
+    bool
+)
 
 (define-map product-metadata
     uint
@@ -26,7 +29,7 @@
         manufacturing-date: uint,
         category: (string-ascii 50),
         description: (string-ascii 200),
-        verified: bool
+        verified: bool,
     }
 )
 
@@ -35,7 +38,7 @@
     {
         created-at: uint,
         last-transfer: uint,
-        transfer-count: uint
+        transfer-count: uint,
     }
 )
 
@@ -44,7 +47,7 @@
     {
         company-name: (string-ascii 100),
         authorized-at: uint,
-        products-count: uint
+        products-count: uint,
     }
 )
 
@@ -53,19 +56,24 @@
     {
         warranty-period-blocks: uint,
         warranty-start: uint,
-        warranty-terms: (string-ascii 200)
+        warranty-terms: (string-ascii 200),
     }
 )
 
-(define-public (authorize-manufacturer (manufacturer principal) (company-name (string-ascii 100)))
+(define-public (authorize-manufacturer
+        (manufacturer principal)
+        (company-name (string-ascii 100))
+    )
     (begin
         (asserts! (is-eq tx-sender contract-owner) err-owner-only)
-        (asserts! (is-none (map-get? authorized-manufacturers manufacturer)) err-manufacturer-already-authorized)
+        (asserts! (is-none (map-get? authorized-manufacturers manufacturer))
+            err-manufacturer-already-authorized
+        )
         (map-set authorized-manufacturers manufacturer true)
         (map-set manufacturer-info manufacturer {
             company-name: company-name,
             authorized-at: stacks-block-height,
-            products-count: u0
+            products-count: u0,
         })
         (ok true)
     )
@@ -74,46 +82,53 @@
 (define-public (revoke-manufacturer (manufacturer principal))
     (begin
         (asserts! (is-eq tx-sender contract-owner) err-owner-only)
-        (asserts! (is-some (map-get? authorized-manufacturers manufacturer)) err-manufacturer-not-found)
+        (asserts! (is-some (map-get? authorized-manufacturers manufacturer))
+            err-manufacturer-not-found
+        )
         (map-delete authorized-manufacturers manufacturer)
         (map-delete manufacturer-info manufacturer)
         (ok true)
     )
 )
 
-(define-public (set-product-warranty 
-    (product-id uint)
-    (warranty-period-blocks uint)
-    (warranty-terms (string-ascii 200))
-)
-    (let (
-        (product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found))
-        (manufacturer (get manufacturer product-data))
+(define-public (set-product-warranty
+        (product-id uint)
+        (warranty-period-blocks uint)
+        (warranty-terms (string-ascii 200))
     )
+    (let (
+            (product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found))
+            (manufacturer (get manufacturer product-data))
+        )
         (asserts! (is-eq tx-sender manufacturer) err-manufacturer-not-authorized)
         (asserts! (> warranty-period-blocks u0) err-invalid-warranty-period)
-        (asserts! (is-none (map-get? product-warranty product-id)) err-warranty-already-set)
+        (asserts! (is-none (map-get? product-warranty product-id))
+            err-warranty-already-set
+        )
         (map-set product-warranty product-id {
             warranty-period-blocks: warranty-period-blocks,
             warranty-start: stacks-block-height,
-            warranty-terms: warranty-terms
+            warranty-terms: warranty-terms,
         })
         (ok true)
     )
 )
 
-(define-public (mint-product 
-    (to principal)
-    (product-name (string-ascii 100))
-    (serial-number (string-ascii 50))
-    (category (string-ascii 50))
-    (description (string-ascii 200))
-)
-    (let (
-        (current-id (var-get next-product-id))
-        (current-block stacks-block-height)
+(define-public (mint-product
+        (to principal)
+        (product-name (string-ascii 100))
+        (serial-number (string-ascii 50))
+        (category (string-ascii 50))
+        (description (string-ascii 200))
     )
-        (asserts! (default-to false (map-get? authorized-manufacturers tx-sender)) err-manufacturer-not-authorized)
+    (let (
+            (current-id (var-get next-product-id))
+            (current-block stacks-block-height)
+        )
+        (asserts!
+            (default-to false (map-get? authorized-manufacturers tx-sender))
+            err-manufacturer-not-authorized
+        )
         (try! (nft-mint? anti-counterfeit-product current-id to))
         (map-set product-metadata current-id {
             manufacturer: tx-sender,
@@ -122,18 +137,18 @@
             manufacturing-date: current-block,
             category: category,
             description: description,
-            verified: true
+            verified: true,
         })
         (map-set product-history current-id {
             created-at: current-block,
             last-transfer: current-block,
-            transfer-count: u0
+            transfer-count: u0,
         })
         (match (map-get? manufacturer-info tx-sender)
             manufacturer-data (begin
-                (map-set manufacturer-info tx-sender (merge manufacturer-data {
-                    products-count: (+ (get products-count manufacturer-data) u1)
-                }))
+                (map-set manufacturer-info tx-sender
+                    (merge manufacturer-data { products-count: (+ (get products-count manufacturer-data) u1) })
+                )
                 true
             )
             false
@@ -143,19 +158,26 @@
     )
 )
 
-(define-public (transfer-product (product-id uint) (to principal))
-    (let (
-        (current-owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id) err-product-not-found))
-        (current-block stacks-block-height)
+(define-public (transfer-product
+        (product-id uint)
+        (to principal)
     )
+    (let (
+            (current-owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id)
+                err-product-not-found
+            ))
+            (current-block stacks-block-height)
+        )
         (asserts! (is-eq tx-sender current-owner) err-not-token-owner)
         (try! (nft-transfer? anti-counterfeit-product product-id tx-sender to))
         (match (map-get? product-history product-id)
             history-data (begin
-                (map-set product-history product-id (merge history-data {
-                    last-transfer: current-block,
-                    transfer-count: (+ (get transfer-count history-data) u1)
-                }))
+                (map-set product-history product-id
+                    (merge history-data {
+                        last-transfer: current-block,
+                        transfer-count: (+ (get transfer-count history-data) u1),
+                    })
+                )
                 true
             )
             false
@@ -166,40 +188,50 @@
 
 (define-public (verify-product (product-id uint))
     (let (
-        (product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found))
-        (manufacturer (get manufacturer product-data))
-    )
+            (product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found))
+            (manufacturer (get manufacturer product-data))
+        )
         (ok {
-            is-authentic: (and 
+            is-authentic: (and
                 (get verified product-data)
-                (default-to false (map-get? authorized-manufacturers manufacturer))
+                (default-to false
+                    (map-get? authorized-manufacturers manufacturer)
+                )
             ),
             manufacturer: manufacturer,
             product-name: (get product-name product-data),
             serial-number: (get serial-number product-data),
-            manufacturing-date: (get manufacturing-date product-data)
+            manufacturing-date: (get manufacturing-date product-data),
         })
     )
 )
 
-(define-public (update-product-verification (product-id uint) (verified bool))
-    (let (
-        (product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found))
-        (manufacturer (get manufacturer product-data))
+(define-public (update-product-verification
+        (product-id uint)
+        (verified bool)
     )
-        (asserts! (or 
-            (is-eq tx-sender contract-owner)
-            (is-eq tx-sender manufacturer)
-        ) err-owner-only)
-        (map-set product-metadata product-id (merge product-data { verified: verified }))
+    (let (
+            (product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found))
+            (manufacturer (get manufacturer product-data))
+        )
+        (asserts!
+            (or
+                (is-eq tx-sender contract-owner)
+                (is-eq tx-sender manufacturer)
+            )
+            err-owner-only
+        )
+        (map-set product-metadata product-id
+            (merge product-data { verified: verified })
+        )
         (ok true)
     )
 )
 
 (define-public (burn-product (product-id uint))
-    (let (
-        (current-owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id) err-product-not-found))
-    )
+    (let ((current-owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id)
+            err-product-not-found
+        )))
         (asserts! (is-eq tx-sender current-owner) err-not-token-owner)
         (try! (nft-burn? anti-counterfeit-product product-id current-owner))
         (map-delete product-metadata product-id)
@@ -237,24 +269,25 @@
     {
         contract-owner: contract-owner,
         total-products: (- (var-get next-product-id) u1),
-        current-block: stacks-block-height
+        current-block: stacks-block-height,
     }
 )
 
 (define-read-only (get-product-authenticity (product-id uint))
     (match (map-get? product-metadata product-id)
-        product-data 
-        (let (
-            (manufacturer (get manufacturer product-data))
-            (is-verified (get verified product-data))
-            (is-manufacturer-auth (default-to false (map-get? authorized-manufacturers manufacturer)))
-        )
+        product-data (let (
+                (manufacturer (get manufacturer product-data))
+                (is-verified (get verified product-data))
+                (is-manufacturer-auth (default-to false
+                    (map-get? authorized-manufacturers manufacturer)
+                ))
+            )
             (ok {
                 authentic: (and is-verified is-manufacturer-auth),
                 verified: is-verified,
                 manufacturer-authorized: is-manufacturer-auth,
                 product-name: (get product-name product-data),
-                serial-number: (get serial-number product-data)
+                serial-number: (get serial-number product-data),
             })
         )
         err-product-not-found
@@ -267,16 +300,14 @@
 
 (define-read-only (get-product-chain-of-custody (product-id uint))
     (match (map-get? product-history product-id)
-        history-data
-        (match (map-get? product-metadata product-id)
-            metadata
-            (ok {
+        history-data (match (map-get? product-metadata product-id)
+            metadata (ok {
                 product-id: product-id,
                 manufacturer: (get manufacturer metadata),
                 created-at: (get created-at history-data),
                 last-transfer: (get last-transfer history-data),
                 transfer-count: (get transfer-count history-data),
-                current-owner: (nft-get-owner? anti-counterfeit-product product-id)
+                current-owner: (nft-get-owner? anti-counterfeit-product product-id),
             })
             err-product-not-found
         )
@@ -300,11 +331,11 @@
 )
 
 (define-public (emergency-halt (product-id uint))
-    (let (
-        (product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found))
-    )
+    (let ((product-data (unwrap! (map-get? product-metadata product-id) err-product-not-found)))
         (asserts! (is-eq tx-sender contract-owner) err-owner-only)
-        (map-set product-metadata product-id (merge product-data { verified: false }))
+        (map-set product-metadata product-id
+            (merge product-data { verified: false })
+        )
         (ok true)
     )
 )
@@ -326,20 +357,22 @@
 
 (define-read-only (check-warranty-status (product-id uint))
     (match (map-get? product-warranty product-id)
-        warranty-data
-        (let (
-            (warranty-start (get warranty-start warranty-data))
-            (warranty-period (get warranty-period-blocks warranty-data))
-            (warranty-end (+ warranty-start warranty-period))
-            (current-block stacks-block-height)
-        )
+        warranty-data (let (
+                (warranty-start (get warranty-start warranty-data))
+                (warranty-period (get warranty-period-blocks warranty-data))
+                (warranty-end (+ warranty-start warranty-period))
+                (current-block stacks-block-height)
+            )
             (ok {
                 has-warranty: true,
                 is-active: (<= current-block warranty-end),
                 warranty-start: warranty-start,
                 warranty-end: warranty-end,
-                blocks-remaining: (if (<= current-block warranty-end) (- warranty-end current-block) u0),
-                warranty-terms: (get warranty-terms warranty-data)
+                blocks-remaining: (if (<= current-block warranty-end)
+                    (- warranty-end current-block)
+                    u0
+                ),
+                warranty-terms: (get warranty-terms warranty-data),
             })
         )
         (ok {
@@ -348,15 +381,16 @@
             warranty-start: u0,
             warranty-end: u0,
             blocks-remaining: u0,
-            warranty-terms: ""
+            warranty-terms: "",
         })
     )
 )
 
 (define-read-only (get-warranty-expiration (product-id uint))
     (match (map-get? product-warranty product-id)
-        warranty-data
-        (ok (+ (get warranty-start warranty-data) (get warranty-period-blocks warranty-data)))
+        warranty-data (ok (+ (get warranty-start warranty-data)
+            (get warranty-period-blocks warranty-data)
+        ))
         err-product-not-found
     )
 )
