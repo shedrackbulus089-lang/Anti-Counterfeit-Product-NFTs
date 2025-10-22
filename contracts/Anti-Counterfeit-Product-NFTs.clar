@@ -259,7 +259,9 @@
         (content-hash (buff 32))
     )
     (let (
-            (owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id) err-product-not-found))
+            (owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id)
+                err-product-not-found
+            ))
             (pmeta (unwrap! (map-get? product-metadata product-id) err-product-not-found))
             (manufacturer (get manufacturer pmeta))
         )
@@ -295,7 +297,9 @@
 
 (define-public (freeze-token-metadata (product-id uint))
     (let (
-            (owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id) err-product-not-found))
+            (owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id)
+                err-product-not-found
+            ))
             (pmeta (unwrap! (map-get? product-metadata product-id) err-product-not-found))
             (manufacturer (get manufacturer pmeta))
             (md (unwrap! (map-get? token-metadata product-id) err-metadata-not-found))
@@ -311,9 +315,7 @@
         (if (get frozen md)
             (ok true)
             (begin
-                (map-set token-metadata product-id
-                    (merge md { frozen: true })
-                )
+                (map-set token-metadata product-id (merge md { frozen: true }))
                 (ok true)
             )
         )
