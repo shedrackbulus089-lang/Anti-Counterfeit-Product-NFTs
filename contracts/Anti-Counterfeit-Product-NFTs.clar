@@ -12,6 +12,8 @@
 (define-constant err-manufacturer-not-found (err u108))
 (define-constant err-warranty-already-set (err u109))
 (define-constant err-invalid-warranty-period (err u110))
+(define-constant err-metadata-frozen (err u111))
+(define-constant err-metadata-not-found (err u112))
 
 (define-data-var next-product-id uint u1)
 
@@ -57,6 +59,15 @@
         warranty-period-blocks: uint,
         warranty-start: uint,
         warranty-terms: (string-ascii 200),
+    }
+)
+
+(define-map token-metadata
+    uint
+    {
+        uri: (string-ascii 200),
+        content-hash: (buff 32),
+        frozen: bool,
     }
 )
 
@@ -237,7 +248,75 @@
         (map-delete product-metadata product-id)
         (map-delete product-history product-id)
         (map-delete product-warranty product-id)
+        (map-delete token-metadata product-id)
         (ok true)
+    )
+)
+
+(define-public (set-token-metadata
+        (product-id uint)
+        (uri (string-ascii 200))
+        (content-hash (buff 32))
+    )
+    (let (
+            (owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id) err-product-not-found))
+            (pmeta (unwrap! (map-get? product-metadata product-id) err-product-not-found))
+            (manufacturer (get manufacturer pmeta))
+        )
+        (asserts!
+            (or
+                (is-eq tx-sender manufacturer)
+                (is-eq tx-sender owner)
+                (is-eq tx-sender contract-owner)
+            )
+            err-owner-only
+        )
+        (match (map-get? token-metadata product-id)
+            existing (begin
+                (asserts! (not (get frozen existing)) err-metadata-frozen)
+                (map-set token-metadata product-id {
+                    uri: uri,
+                    content-hash: content-hash,
+                    frozen: (get frozen existing),
+                })
+                (ok true)
+            )
+            (begin
+                (map-set token-metadata product-id {
+                    uri: uri,
+                    content-hash: content-hash,
+                    frozen: false,
+                })
+                (ok true)
+            )
+        )
+    )
+)
+
+(define-public (freeze-token-metadata (product-id uint))
+    (let (
+            (owner (unwrap! (nft-get-owner? anti-counterfeit-product product-id) err-product-not-found))
+            (pmeta (unwrap! (map-get? product-metadata product-id) err-product-not-found))
+            (manufacturer (get manufacturer pmeta))
+            (md (unwrap! (map-get? token-metadata product-id) err-metadata-not-found))
+        )
+        (asserts!
+            (or
+                (is-eq tx-sender manufacturer)
+                (is-eq tx-sender owner)
+                (is-eq tx-sender contract-owner)
+            )
+            err-owner-only
+        )
+        (if (get frozen md)
+            (ok true)
+            (begin
+                (map-set token-metadata product-id
+                    (merge md { frozen: true })
+                )
+                (ok true)
+            )
+        )
     )
 )
 
@@ -344,9 +423,13 @@
     (- (var-get next-product-id) u1)
 )
 
+(define-read-only (get-token-metadata (product-id uint))
+    (map-get? token-metadata product-id)
+)
+
 (define-read-only (get-token-uri (product-id uint))
-    (if (is-some (map-get? product-metadata product-id))
-        (ok (some "https://api.example.com/metadata/"))
+    (match (map-get? token-metadata product-id)
+        md (ok (some (get uri md)))
         (ok none)
     )
 )
